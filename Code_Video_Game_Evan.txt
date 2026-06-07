@@ -1,0 +1,1446 @@
+include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SH110X.h>
+#include <EEPROM.h>
+
+
+void saveHigh(int addr, int value) {
+  EEPROM.put(addr, value);
+  EEPROM.commit();
+}
+
+#define EEPROM_SIZE 64
+
+#define ADDR_DINO   0
+#define ADDR_FLAPPY 4
+#define ADDR_PONG   8
+#define ADDR_SNAKE  12
+#define ADDR_MARIO 16
+
+int hsDino = 0;
+int hsFlappy = 0;
+int hsPong = 0;
+int hsSnake = 0;
+int hsMario = 0;
+
+void loadHighScores() {
+  EEPROM.get(ADDR_DINO, hsDino);
+  EEPROM.get(ADDR_FLAPPY, hsFlappy);
+  EEPROM.get(ADDR_PONG, hsPong);
+  EEPROM.get(ADDR_SNAKE, hsSnake);
+  EEPROM.get(ADDR_MARIO, hsMario);
+
+  if(hsDino < 0 || hsDino > 9999) hsDino = 0;
+  if(hsFlappy < 0 || hsFlappy > 9999) hsFlappy = 0;
+  if(hsPong < 0 || hsPong > 9999) hsPong = 0;
+  if(hsSnake < 0 || hsSnake > 9999) hsSnake = 0;
+  if(hsMario < 0 || hsMario > 9999) hsMario = 0;
+}
+
+#define WHITE SH110X_WHITE
+#define BLACK SH110X_BLACK
+
+#define SCREEN_WIDTH 128
+#define SCREEN_HEIGHT 64
+
+Adafruit_SH1106G display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
+
+// OLED I2C
+#define SDA_PIN 8
+#define SCL_PIN 9
+
+// Tombol
+#define BTN_UP     7
+#define BTN_DOWN   3
+#define BTN_LEFT   4
+#define BTN_RIGHT  5
+#define BTN_OK     6
+
+
+// Menu
+const char* menuItems[] = {
+  "Dino",
+  "Flappy Bird",
+  "Pong",
+  "Snake",
+  "Mario"
+};
+
+const int menuCount = 5;
+int selectedItem = 0;
+
+// ID Game
+enum {
+  GAME_MENU,
+  GAME_DINO,
+  GAME_FLAPPY,
+  GAME_PONG,
+  GAME_SNAKE,
+  GAME_MARIO_V2
+};
+
+int currentGame = GAME_MENU;
+
+// ============================
+// Fungsi Tombol
+// ============================
+
+bool upPressed() {
+  return digitalRead(BTN_UP) == LOW;
+}
+
+bool downPressed() {
+  return digitalRead(BTN_DOWN) == LOW;
+}
+
+bool leftPressed() {
+  return digitalRead(BTN_LEFT) == LOW;
+}
+
+bool rightPressed() {
+  return digitalRead(BTN_RIGHT) == LOW;
+}
+
+bool okPressed() {
+  return digitalRead(BTN_OK) == LOW;
+}
+
+bool exitToMenu() {
+  return leftPressed() && rightPressed();
+}
+
+bool eatEffect = false;
+unsigned long eatTime = 0;
+
+
+// ============================
+// Menu
+// ============================
+
+void drawMenu() {
+
+  display.clearDisplay();
+
+  display.setTextSize(1);
+  display.setCursor(20,0);
+  display.print("VIDIO GAME EVAN");
+
+  display.drawLine(0,10,127,10,WHITE);
+
+  // tampilkan maksimal 4 item
+  int startItem = selectedItem - 1;
+
+  if(startItem < 0)
+    startItem = 0;
+
+  if(startItem > menuCount - 4)
+    startItem = menuCount - 4;
+
+  if(startItem < 0)
+    startItem = 0;
+
+  for(int row = 0; row < 4; row++){
+
+    int i = startItem + row;
+
+    if(i >= menuCount)
+      break;
+
+    int y = 14 + row * 12;
+
+    if(i == selectedItem){
+      display.fillRect(0, y - 2, 128, 10, WHITE);
+      display.setTextColor(BLACK);
+    }
+    else{
+      display.setTextColor(WHITE);
+    }
+
+    display.setCursor(10, y);
+    display.print(menuItems[i]);
+  }
+
+  // indikator ada item di atas
+  if(startItem > 0){
+    display.drawTriangle(120,2,124,8,116,8,WHITE);
+  }
+
+  // indikator ada item di bawah
+  if(startItem + 4 < menuCount){
+    display.drawTriangle(116,56,124,56,120,62,WHITE);
+  }
+
+  display.setTextColor(WHITE);
+  display.display();
+}
+
+void updateMenu() {
+
+  static unsigned long lastPress = 0;
+
+  if(millis() - lastPress < 150)
+    return;
+
+  if(upPressed()){
+    selectedItem--;
+    if(selectedItem < 0)
+      selectedItem = menuCount - 1;
+
+    lastPress = millis();
+  }
+
+  if(downPressed()){
+    selectedItem++;
+    if(selectedItem >= menuCount)
+      selectedItem = 0;
+
+    lastPress = millis();
+  }
+
+  if(okPressed()){
+
+    switch(selectedItem){
+
+      case 0:
+        currentGame = GAME_DINO;
+        break;
+
+      case 1:
+        currentGame = GAME_FLAPPY;
+        break;
+
+      case 2:
+        currentGame = GAME_PONG;
+        break;
+
+      case 3:
+        currentGame = GAME_SNAKE;
+        break;
+
+      case 4:
+        resetMarioV2();
+        currentGame = GAME_MARIO_V2;
+        break;
+    }
+
+    lastPress = millis();
+  }
+}
+
+// ============================
+// Placeholder Game
+// ============================
+
+void drawComingSoon(const char* name){
+
+  display.clearDisplay();
+
+  display.setTextSize(1);
+
+  display.setCursor(20,20);
+  display.print(name);
+
+  display.setCursor(15,35);
+  display.print("COMING SOON");
+
+  display.setCursor(0,55);
+  display.print("LEFT = MENU");
+
+  display.display();
+
+  if(leftPressed()){
+    currentGame = GAME_MENU;
+    delay(200);
+  }
+}
+
+// ================= MARIO V2 =================
+
+#define MARIO_LEVEL_LEN 180
+
+struct Coin {
+  int x;
+  int y;
+  bool taken;
+};
+
+struct Goomba {
+  int x;
+  int y;
+  bool alive;
+};
+
+int marioX;
+float marioY;
+float marioVY;
+
+bool marioJumping;
+bool marioDead;
+
+int marioScore;
+int marioLives = 3;
+
+int worldOffset = 0;
+
+int cameraX;
+
+const int marioGround = 54;
+
+// ---------- COINS ----------
+
+Coin coins[12] = {
+  {120,40,false},
+  {180,30,false},
+  {240,25,false},
+  {300,35,false},
+  {360,30,false},
+  {420,20,false},
+  {500,30,false},
+  {580,25,false},
+  {660,35,false},
+  {760,30,false},
+  {860,25,false},
+  {940,20,false}
+};
+
+// ---------- GOOMBAS ----------
+
+Goomba goombas[12] = {
+  {200,48,true},
+  {350,48,true},
+  {520,48,true},
+  {680,48,true},
+  {820,48,true},
+  {950,48,true},
+  {1200,48,true},
+  {1500,48,true},
+  {1800,48,true},
+  {2200,48,true},
+  {2600,48,true},
+  {2900,48,true}
+};
+
+// ---------- PIPES ----------
+
+int pipeX[] = {
+  150,
+  430,
+  720,
+  980,
+  1300,
+  1700,
+  2100,
+  2500
+};
+
+int pipeCount = 8;
+
+// ---------- BRICKS ----------
+
+int brickX[] = {
+  220,
+  240,
+  260,
+  540,
+  560,
+  780,
+  800
+};
+
+int brickY[] = {
+  36,
+  36,
+  36,
+  28,
+  28,
+  36,
+  36
+};
+
+int brickCount = 7;
+
+// ---------- FINISH FLAG ----------
+
+int flagX = 5000;
+
+bool marioWin = false;
+
+// ================= RESET =================
+
+int worldSpeed = 2;
+
+int goombaX = 120;
+int goombaY = 48;
+
+int coinX = 90;
+int coinY = 25;
+
+void resetMarioV2() {
+
+  marioX = 20;
+  marioY = 48;
+  marioVY = 0;
+
+  marioJumping = false;
+  marioDead = false;
+  marioWin = false;
+
+  marioScore = 0;
+
+  cameraX = 0;
+
+  marioLives = 3;
+
+  for(int i=0;i<12;i++){
+    coins[i].taken = false;
+  }
+
+  for(int i=0;i<6;i++){
+    goombas[i].alive = true;
+  }
+}
+
+// ================= SPRITES =================
+
+void drawMarioPlayer(int x, int y){
+
+  // kepala
+  display.fillRect(x+3, y, 4, 4, WHITE);
+
+  // badan
+  display.fillRect(x+2, y+4, 6, 5, WHITE);
+
+  // tangan
+  display.drawPixel(x+1, y+5, WHITE);
+  display.drawPixel(x+8, y+5, WHITE);
+
+  // kaki kiri
+  display.drawLine(x+3, y+9, x+3, y+12, WHITE);
+
+  // kaki kanan
+  display.drawLine(x+6, y+9, x+6, y+12, WHITE);
+}
+
+void drawGoombaSprite(int x, int y){
+
+  display.fillRect(x+1, y+2, 6, 4, WHITE);
+
+  display.drawPixel(x+1, y+6, WHITE);
+  display.drawPixel(x+6, y+6, WHITE);
+
+  display.drawPixel(x+2, y+3, BLACK);
+  display.drawPixel(x+5, y+3, BLACK);
+}
+
+void drawCoinSprite(int x, int y){
+
+  display.drawCircle(x, y, 3, WHITE);
+}
+
+void drawPipeSprite(int x){
+
+  display.fillRect(x, 38, 12, 18, WHITE);
+  display.drawRect(x-2, 36, 16, 4, WHITE);
+}
+
+// ================= DRAW =================
+
+void drawMarioV2(){
+
+  display.clearDisplay();
+
+  // tanah
+  display.fillRect(0, marioGround + 6, 128, 4, WHITE);
+
+  // ========= BRICKS =========
+
+  for(int i=0;i<brickCount;i++){
+
+    int sx = brickX[i] - cameraX;
+
+    if(sx > -10 && sx < 138){
+
+      display.drawRect(
+        sx,
+        brickY[i],
+        8,
+        8,
+        WHITE
+      );
+    }
+  }
+
+  // ========= PIPES =========
+
+  for(int i=0;i<pipeCount;i++){
+
+    int sx = pipeX[i] - cameraX;
+
+    if(sx > -20 && sx < 140){
+
+      drawPipeSprite(sx);
+    }
+  }
+
+  // ========= COINS =========
+
+  for(int i=0;i<12;i++){
+
+    if(!coins[i].taken){
+
+      int sx = coins[i].x - cameraX;
+
+      if(sx > -10 && sx < 138){
+
+        drawCoinSprite(
+          sx,
+          coins[i].y
+        );
+      }
+    }
+  }
+
+  // ========= GOOMBAS =========
+
+  for(int i=0;i<6;i++){
+
+    if(goombas[i].alive){
+
+      int sx = goombas[i].x - cameraX;
+
+      if(sx > -10 && sx < 138){
+
+        drawGoombaSprite(
+          sx,
+          goombas[i].y
+        );
+      }
+    }
+  }
+
+  // ========= FLAG =========
+
+  int flagScreen = flagX - cameraX;
+
+  if(flagScreen > -20 && flagScreen < 140){
+
+    display.drawLine(
+      flagScreen,
+      12,
+      flagScreen,
+      54,
+      WHITE
+    );
+
+    display.fillTriangle(
+      flagScreen,
+      12,
+      flagScreen + 10,
+      16,
+      flagScreen,
+      20,
+      WHITE
+    );
+  }
+
+  // ========= MARIO =========
+
+  drawMarioPlayer(
+    marioX,
+    (int)marioY
+  );
+
+  // ========= HUD =========
+
+  display.setCursor(0,0);
+  display.print("S:");
+  display.print(marioScore);
+
+  display.setCursor(42,0);
+  display.print("L:");
+  display.print(marioLives);
+
+  display.setCursor(80,0);
+  display.print("X:");
+  display.print(cameraX / 10);
+
+  // ========= GAME OVER =========
+
+  if(marioDead){
+
+    display.setCursor(25,22);
+    display.print("GAME OVER");
+
+    display.setCursor(5,36);
+    display.print("OK=RETRY");
+
+    display.setCursor(5,48);
+    display.print("L+R=MENU");
+  }
+
+  // ========= WIN =========
+
+  if(marioWin){
+
+    display.setCursor(25,22);
+    display.print("YOU WIN!");
+
+    display.setCursor(10,36);
+    display.print("SCORE:");
+
+    display.print(marioScore);
+
+    display.setCursor(5,48);
+    display.print("OK=PLAY AGAIN");
+  }
+
+  display.display();
+}
+
+// ============================
+// Setup
+// ============================
+
+void setup() {
+
+  pinMode(BTN_UP, INPUT_PULLUP);
+  pinMode(BTN_DOWN, INPUT_PULLUP);
+  pinMode(BTN_LEFT, INPUT_PULLUP);
+  pinMode(BTN_RIGHT, INPUT_PULLUP);
+  pinMode(BTN_OK, INPUT_PULLUP);
+
+  Wire.begin(SDA_PIN, SCL_PIN);
+
+  display.begin(0x3C, true);
+
+  display.clearDisplay();
+  display.display();
+
+  randomSeed(micros());
+
+  EEPROM.begin(64);
+  loadHighScores();
+
+  resetMarioV2();
+}
+
+//// ================= DINO GAME =================
+
+//// ================= DINO GAME V3 =================
+
+int dinoY = 48;
+float dinoV = 0;
+bool isJumping = false;
+
+int cactusX = 128;
+int cactusType = 0;
+
+int scoreDino = 0;
+bool gameOver = false;
+
+int speedGame = 3;
+
+// ================= RESET =================
+void resetDino() {
+  dinoY = 48;
+  dinoV = 0;
+  cactusX = 128;
+  cactusType = 0;
+  scoreDino = 0;
+  gameOver = false;
+  speedGame = 3;
+}
+
+// ================= INPUT =================
+bool okPressed();
+bool leftPressed();
+
+// ================= DINO SHAPE =================
+void drawDinoShape(int x, int y) {
+
+  // body
+  display.fillRect(x, y, 8, 6, SH110X_WHITE);
+
+  // head
+  display.fillRect(x + 6, y - 3, 5, 5, SH110X_WHITE);
+
+  // legs
+  display.drawLine(x + 1, y + 6, x + 1, y + 9, SH110X_WHITE);
+  display.drawLine(x + 5, y + 6, x + 5, y + 9, SH110X_WHITE);
+}
+
+// ================= DRAW =================
+void drawDino() {
+
+  display.clearDisplay();
+
+  // ground
+  display.drawLine(0, 55, 127, 55, SH110X_WHITE);
+
+  // dino
+  drawDinoShape(10, (int)dinoY);
+
+  // cactus
+  if(cactusType == 0){
+    display.fillRect(cactusX, 47, 5, 8, SH110X_WHITE);
+  } else {
+    display.fillRect(cactusX, 40, 6, 15, SH110X_WHITE);
+  }
+
+  // score
+  display.setCursor(0,0);
+  display.setTextSize(1);
+  display.print("S:");
+  display.print(scoreDino);
+
+  display.setCursor(40,0);
+  display.print("H.S:");
+  display.print(hsDino);
+
+  display.setCursor(95,0);
+  display.print("SPD:");
+  display.print(speedGame);
+
+  // game over
+  if(gameOver){
+    display.setCursor(25,25);
+    display.print("GAME OVER");
+
+    display.setCursor(10,40);
+    display.print("OK=RETRY L+R=MENU");
+  }
+
+  display.display();
+}
+
+// ================= UPDATE =================
+void updateDino() {
+
+  // back to menu
+  if(exitToMenu()){
+  currentGame = GAME_MENU;
+  resetDino();
+  delay(200);
+  return;
+}
+
+  // game over
+  if(gameOver){
+
+  // UPDATE HIGH SCORE DI SINI
+  if(scoreDino > hsDino){
+    hsDino = scoreDino;
+    EEPROM.put(ADDR_DINO, hsDino);
+    EEPROM.commit();
+  }
+
+  if(okPressed()){
+    resetDino();
+    delay(200);
+  }
+
+  return;
+}
+
+  // jump
+  if(okPressed() && !isJumping){
+    dinoV = -4.0;
+    isJumping = true;
+  }
+
+  // physics
+  dinoV += 0.48;
+  dinoY += dinoV;
+
+  if(dinoY >= 48){
+    dinoY = 48;
+    dinoV = 0;
+    isJumping = false;
+  }
+
+  // difficulty scaling
+  speedGame = 3 + (scoreDino / 3);
+
+  if(speedGame > 7)  
+    speedGame = 7;
+
+  cactusX -= speedGame;
+
+  // spawn new cactus
+  if(cactusX < -10){
+    cactusX = 128;
+    cactusType = random(0,2);
+    scoreDino++;
+  }
+
+  // collision check
+  int cactusHeight = (cactusType == 0) ? 8 : 15;
+
+  if(cactusX < 18 && cactusX > 8 && dinoY + 8 > 55 - cactusHeight){
+    gameOver = true;
+  }
+}
+
+//// ================= FLAPPY BIRD V2 =================
+
+int birdY = 32;
+float birdV = 0;
+
+int flappyPipeX = 128;
+int gapY = 25;
+int gapSize = 20;
+
+int scoreFlappy = 0;
+bool flappyDead = false;
+
+int flappySpeed = 2;
+
+// ================= RESET =================
+void resetFlappy() {
+  birdY = 32;
+  birdV = 0;
+  flappyPipeX = 128;
+  gapY = 25;
+  scoreFlappy = 0;
+  flappyDead = false;
+  flappySpeed = 2;
+}
+
+// ================= DRAW =================
+void drawFlappy() {
+
+  display.clearDisplay();
+
+  // bird
+  display.fillCircle(12, birdY, 3, SH110X_WHITE);
+
+  // pipe top
+  display.fillRect(flappyPipeX, 0, 10, gapY, SH110X_WHITE);
+
+  // pipe bottom
+  display.fillRect(flappyPipeX, gapY + gapSize, 10, 64, SH110X_WHITE);
+
+  // ground line
+  display.drawLine(0, 60, 127, 60, SH110X_WHITE);
+
+  // score
+  display.setCursor(0,0);
+  display.print("S:");
+  display.print(scoreFlappy);
+
+  display.setCursor(40,0);
+  display.print("H.S:");
+  display.print(hsFlappy);
+
+  display.setCursor(95,0);
+  display.print("SPD:");
+  display.print(flappySpeed);
+
+  if(flappyDead){
+    display.setCursor(25,25);
+    display.print("GAME OVER");
+    display.setCursor(10,40);
+    display.print("OK=RETRY L+R=MENU");
+  }
+
+  display.display();
+}
+
+// ================= UPDATE =================
+void updateFlappy() {
+
+  // back to menu
+  if(exitToMenu()){
+  currentGame = GAME_MENU;
+  resetFlappy();
+  delay(200);
+  return;
+}
+
+  // dead state
+  if(flappyDead){
+
+  if(scoreFlappy > hsFlappy){
+    hsFlappy = scoreFlappy;
+    EEPROM.put(ADDR_FLAPPY, hsFlappy);
+    EEPROM.commit();
+  }
+
+  if(okPressed()){
+    resetFlappy();
+    delay(200);
+  }
+
+  return;
+}
+
+  // jump impulse
+  if(okPressed()){
+    birdV = -0.8;
+  }
+
+  // physics (gravity smooth)
+  birdV += 0.18;
+  birdY += birdV;
+
+  // pipe movement
+  flappySpeed = 2 + (scoreFlappy / 4);
+  if(flappySpeed > 6) flappySpeed = 6;
+
+  flappyPipeX -= flappySpeed;
+
+  // respawn pipe
+  if(flappyPipeX < -10){
+    flappyPipeX = 128;
+    gapY = random(10, 40); // random gap position
+    scoreFlappy++;
+  }
+
+  // ceiling/floor collision
+  if(birdY < 0 || birdY > 60){
+    flappyDead = true;
+  }
+
+  // pipe collision (ANTI GLITCH VERSION)
+  if(flappyPipeX < 18 && flappyPipeX > 4){
+
+    if(birdY < gapY || birdY > gapY + gapSize){
+      flappyDead = true;
+    }
+  }
+}
+
+//// ================= PONG V4 =================
+
+float ballX = 64;
+float ballY = 32;
+
+float ballVX = 2.5;
+float ballVY = 1.5;
+
+int paddleL = 24;
+int paddleR = 24;
+
+int scorePong = 0;
+bool pongGameOver = false;
+
+// ================= RESET =================
+void resetPong() {
+  ballX = 64;
+  ballY = 32;
+
+  ballVX = 2.5;
+  ballVY = 1.5;
+
+  paddleL = 24;
+  paddleR = 24;
+
+  scorePong = 0;
+  pongGameOver = false;
+}
+
+// ================= DRAW =================
+void drawPong() {
+
+  display.clearDisplay();
+
+  // paddles
+  display.fillRect(0, paddleL, 3, 16, SH110X_WHITE);
+  display.fillRect(125, paddleR, 3, 16, SH110X_WHITE);
+
+  // ball
+  display.fillCircle(ballX, ballY, 2, SH110X_WHITE);
+
+  // center line
+  for(int i=0;i<64;i+=6){
+    display.drawPixel(64, i, SH110X_WHITE);
+  }
+
+  // score
+  display.setCursor(0,0);
+  display.print("S:");
+  display.print(scorePong);
+
+  display.setCursor(90,0);
+  display.print("H.S:");
+  display.print(hsPong);
+
+  if(pongGameOver){
+    display.setCursor(30,25);
+    display.print("GAME OVER");
+
+    display.setCursor(10,40);
+    display.print("OK=RETRY L+R=MENU");
+  }
+
+  display.display();
+}
+
+// ================= AI =================
+void moveAI() {
+
+  // simple prediction AI
+  if(ballY > paddleR + 8){
+    paddleR += 2;
+  }
+  if(ballY < paddleR + 8){
+    paddleR -= 2;
+  }
+
+  paddleR = constrain(paddleR, 0, 48);
+}
+
+// ================= UPDATE =================
+void updatePong() {
+
+  // back menu
+  if(exitToMenu()){
+  currentGame = GAME_MENU;
+  resetPong();
+  delay(200);
+  return;
+}
+
+  // game over
+  if(pongGameOver){
+
+  if(scorePong > hsPong){
+    hsPong = scorePong;
+    EEPROM.put(ADDR_PONG, hsPong);
+    EEPROM.commit();
+  }
+
+  if(okPressed()){
+    resetPong();
+    delay(200);
+  }
+
+  return;
+}
+
+  // player control (LEFT paddle)
+  if(upPressed()) paddleL -= 3;
+  if(downPressed()) paddleL += 3;
+
+  paddleL = constrain(paddleL, 0, 48);
+
+  moveAI();
+
+  // ball movement
+  ballX += ballVX;
+  ballY += ballVY;
+
+  // top bottom bounce
+  if(ballY <= 0 || ballY >= 63){
+    ballVY = -ballVY;
+  }
+
+  // ================= LEFT PADDLE COLLISION =================
+ if (ballX <= 5 && ballX >= 0) {
+
+  if (ballY >= paddleL && ballY <= paddleL + 16) {
+
+    // paksa bola balik ke luar paddle (anti tembus)
+    ballX = 6;
+
+    float hit = (ballY - paddleL) / 16.0;
+
+    ballVX = abs(ballVX); // paksa ke kanan
+
+    // spin / angle
+    ballVY = (hit - 0.5) * 5.0;
+  }
+}
+
+  // ================= RIGHT PADDLE (AI) =================
+ if (ballX >= 122 && ballX <= 127) {
+
+  if (ballY >= paddleR && ballY <= paddleR + 16) {
+
+    ballX = 121;
+
+    float hit = (ballY - paddleR) / 16.0;
+
+    ballVX = -abs(ballVX); // paksa ke kiri
+
+    ballVY = (hit - 0.5) * 5.0;
+  }
+}
+
+  // speed increase over time
+  float speedBoost = 1.001;
+  ballVX *= speedBoost;
+  ballVY *= 1.0005;
+
+  // lose condition
+  if(ballX < -5 || ballX > 130){
+    pongGameOver = true;
+  }
+
+  // score simple
+  if(ballX < 64 && ballVX > 0){
+    scorePong++;
+  }
+}
+
+//// ================= SNAKE GAME =================
+
+#define GRID 6
+
+int snakeX[60];
+int snakeY[60];
+
+int snakeLen = 3;
+
+int dirX = 1;
+int dirY = 0;
+
+int foodX;
+int foodY;
+
+int scoreSnake = 0;
+
+
+bool snakeDead = false;
+
+unsigned long lastMove = 0;
+int snakeSpeed = 120;
+
+// ================= RESET =================
+void resetSnake() {
+
+  snakeLen = 3;
+  dirX = 1;
+  dirY = 0;
+
+  snakeX[0] = 30;
+  snakeY[0] = 30;
+
+  for(int i=1;i<60;i++){
+    snakeX[i] = 0;
+    snakeY[i] = 0;
+  }
+
+  foodX = random(0, 128 / 6) * 6;
+  foodY = random(1, 64 / 6) * 6;
+
+  scoreSnake = 0;
+  snakeDead = false;
+
+  snakeSpeed = 120;
+}
+
+// ================= DRAW =================
+void drawSnake() {
+
+  display.clearDisplay();
+
+  // food
+  display.fillRect(foodX, foodY, 6, 6, SH110X_WHITE);
+
+  // snake
+  for(int i = 0; i < snakeLen; i++){
+    display.fillRect(snakeX[i], snakeY[i], 6, 6, SH110X_WHITE);
+  }
+
+  display.setCursor(0,0);
+  display.print("S:");
+  display.print(scoreSnake);
+
+  display.setCursor(90,0);
+  display.print("H.S:");
+  display.print(hsSnake);
+
+  if(snakeDead){
+    display.setCursor(20,25);
+    display.print("GAME OVER");
+    display.setCursor(5,45);
+    display.print("OK=RETRY L+R=MENU");
+  }
+
+  display.display();
+}
+
+
+// ================= UPDATE =================
+void updateSnake() {
+
+  // EXIT MENU
+  if(exitToMenu()){
+    currentGame = GAME_MENU;
+    resetSnake();
+    delay(200);
+    return;
+  }
+
+  // DEAD STATE
+  if(snakeDead){
+
+  if(scoreSnake > hsSnake){
+    hsSnake = scoreSnake;
+    EEPROM.put(ADDR_SNAKE, hsSnake);
+    EEPROM.commit();
+  }
+
+  if(okPressed()){
+    resetSnake();
+    delay(200);
+  }
+
+  return;
+}
+
+  // CONTROL (ANTI REVERSE)
+  if(upPressed() && dirY == 0){ dirX = 0; dirY = -1; }
+  if(downPressed() && dirY == 0){ dirX = 0; dirY = 1; }
+  if(leftPressed() && dirX == 0){ dirX = -1; dirY = 0; }
+  if(rightPressed() && dirX == 0){ dirX = 1; dirY = 0; }
+
+  // SPEED TIMER
+  if(millis() - lastMove < snakeSpeed) return;
+  lastMove = millis();
+
+  // MOVE BODY
+  for(int i = snakeLen; i > 0; i--){
+    snakeX[i] = snakeX[i - 1];
+    snakeY[i] = snakeY[i - 1];
+  }
+
+  snakeX[0] += dirX * 6;
+  snakeY[0] += dirY * 6;
+
+  // WALL COLLISION
+  if(snakeX[0] < 0 || snakeX[0] >= 128 ||
+     snakeY[0] < 0 || snakeY[0] >= 64){
+    snakeDead = true;
+  }
+
+  // SELF COLLISION
+  for(int i = 1; i < snakeLen; i++){
+    if(snakeX[0] == snakeX[i] && snakeY[0] == snakeY[i]){
+      snakeDead = true;
+    }
+  }
+
+  // FOOD EAT
+  if(snakeX[0] == foodX && snakeY[0] == foodY){
+
+    snakeLen++;
+    scoreSnake++;
+
+    foodX = random(0, 128 / 6) * 6;
+    foodY = random(1, 64 / 6) * 6;
+
+    // SPEED SCALING HALUS
+    if(snakeSpeed > 80) snakeSpeed -= 1;
+
+    // HIGH SCORE SAVE
+    if(scoreSnake > hsSnake){
+      hsSnake = scoreSnake;
+      EEPROM.put(ADDR_SNAKE, hsSnake);
+      EEPROM.commit();
+}
+  }
+}
+
+void updateMarioV2() {
+
+  if(exitToMenu()){
+    currentGame = GAME_MENU;
+    resetMarioV2();
+    delay(200);
+    return;
+  }
+
+  // ===== GAME OVER =====
+  if(marioDead){
+
+    if(marioScore > hsMario){
+      hsMario = marioScore;
+      EEPROM.put(ADDR_MARIO, hsMario);
+      EEPROM.commit();
+    }
+
+    if(okPressed()){
+      resetMarioV2();
+      delay(200);
+    }
+
+    return;
+  }
+
+  // ===== WIN =====
+  if(marioWin){
+
+    if(marioScore > hsMario){
+      hsMario = marioScore;
+      EEPROM.put(ADDR_MARIO, hsMario);
+      EEPROM.commit();
+    }
+
+    if(okPressed()){
+      resetMarioV2();
+      delay(200);
+    }
+
+    return;
+  }
+
+  // ===== GERAK =====
+
+  if(leftPressed()){
+    if(cameraX > 0)
+      cameraX -= 2;
+  }
+
+  if(rightPressed()){
+    cameraX += 2;
+  }
+
+  if(cameraX < 0)
+    cameraX = 0;
+
+  // ===== JUMP =====
+
+  if(okPressed() && !marioJumping){
+    marioVY = -4.2;
+    marioJumping = true;
+  }
+
+  marioVY += 0.30;
+  marioY += marioVY;
+
+  if(marioY >= 48){
+    marioY = 48;
+    marioVY = 0;
+    marioJumping = false;
+  }
+
+  // ===== COIN =====
+
+  for(int i=0;i<12;i++){
+
+    if(coins[i].taken)
+      continue;
+
+    int dx = abs((coins[i].x - cameraX) - marioX);
+
+    if(dx < 8 &&
+       abs(coins[i].y - marioY) < 8){
+
+      coins[i].taken = true;
+      marioScore += 5;
+    }
+  }
+
+  // ===== GOOMBA =====
+
+  for(int i=0;i<12;i++){
+
+    if(!goombas[i].alive)
+      continue;
+
+    int gx = goombas[i].x - cameraX;
+
+    if(abs(gx - marioX) < 8 &&
+       abs(goombas[i].y - marioY) < 8){
+
+      // injak musuh
+      if(marioVY > 0 &&
+         marioY < goombas[i].y){
+
+        goombas[i].alive = false;
+
+        marioVY = -3.5;
+
+        marioScore += 10;
+      }
+      else{
+
+        marioLives--;
+
+        if(marioLives <= 0){
+          marioDead = true;
+        }
+
+        marioX = 20;
+        marioY = 42;
+
+        delay(300);
+      }
+    }
+  }
+
+  // ===== PIPE COLLISION =====
+
+  for(int i=0;i<pipeCount;i++){
+
+    int px = pipeX[i] - cameraX;
+
+    bool hitPipe =
+        marioX + 8 > px &&
+        marioX < px + 12 &&
+        marioY + 12 > 38;
+
+    if(hitPipe){
+
+      if(rightPressed())
+        cameraX -= 2;
+
+      if(leftPressed())
+        cameraX += 2;
+    }
+  }
+
+  // ===== FLAG =====
+
+  if(cameraX >= flagX - 40){
+    marioWin = true;
+  }
+
+  // ===== BATAS LEVEL =====
+
+  if(cameraX > flagX){
+    cameraX = flagX;
+  }
+}
+
+// ============================
+// Loop
+// ============================
+
+void loop() {
+
+  switch(currentGame){
+
+    case GAME_MENU:
+      updateMenu();
+      drawMenu();
+      break;
+
+    case GAME_DINO:
+      updateDino();
+      drawDino();
+      break;
+
+    case GAME_FLAPPY:
+      updateFlappy();
+      drawFlappy();
+      break;
+
+    case GAME_PONG:
+      updatePong();
+      drawPong();
+      break;
+
+    case GAME_SNAKE:
+      updateSnake();
+      drawSnake();
+      break;
+
+    case GAME_MARIO_V2:
+      updateMarioV2();
+      drawMarioV2();
+      break;
+  }
+}
